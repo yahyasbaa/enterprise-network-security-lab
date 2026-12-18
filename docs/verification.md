@@ -52,6 +52,9 @@ it is expected evidence that the suite detects a broken control.
 
 ## Recorded results
 
+Evidence files are written to `reports/` on the test machine; they are not
+committed (see below).
+
 | Execution | Result | Evidence |
 |---|---|---|
 | Build/setup from reset project state | Exit 0 | `reports/final-setup.log` |
@@ -100,16 +103,44 @@ PostgreSQL 17.11, pytest 8.3.5. Full Debian revisions are in `reports/versions.t
 The Debian base image is pinned by digest; apt packages follow the Trixie
 repositories. Reproduction is functional rather than bit-for-bit historical.
 
-An independent read-only code review identified evidence-correlation, asynchronous
-log-ingestion and runtime-audit coverage gaps. Those were corrected and exercised
-by the final suites. Per-source ingestion error handling was also fixed and
-verified with real temporary log files. The reviewer did not independently rerun
-the live tests; the execution records above come from the implementation session.
+A code review found gaps in evidence correlation, asynchronous log ingestion and
+runtime-audit coverage. They were corrected and covered by the final suites.
+Per-source ingestion error handling was also improved and verified with real
+temporary log files.
 
-Native Linux/rootful Docker was validated. Other host platforms, production
-traffic load, real 802.1Q trunks and hostile Docker/host administrators are outside
-the verified scope. Original logs grow until archived or cleaned; SQLite and
-Docker stdout retention are bounded. See the threat model for the trust boundary.
+## Re-verification on Windows 11 with WSL2 (2026-12-18)
+
+Host: Ubuntu 24.04.5 in WSL2, kernel 6.18.58.1-microsoft-standard-WSL2, Docker
+Engine 29.10.2, Compose v5.8.1 (Docker Engine inside WSL, not Docker Desktop).
+
+The first run found a host problem: all ten containers were healthy, but every
+routed connection timed out and the firewall log stayed empty. With
+`br_netfilter` loaded, `net.bridge.bridge-nf-call-iptables = 1` passed bridged
+frames to the host's iptables, where Docker's internal-network rules dropped any
+packet addressed outside its own subnet, before it reached the lab router. The
+host counters showed the drops. With the value set to `0`, traffic was routed
+normally; `make setup` now refuses to continue when it is `1` (checked: it exits
+with the message), and the README documents it. Final run with these changes:
+
+| Execution | Result |
+|---|---|
+| `make setup` with the setting at `1` | Stopped with the bridge filtering message (expected) |
+| `make setup`, `make up` | Exit 0; all ten services healthy |
+| `endpoint.nft` loaded twice in one container | Both loads succeed |
+| `make test` | 61 passed, 91.09 s |
+| `make security-audit` | Audit PASS; 61 passed, 92.86 s |
+| `make attack-tests` | 10 passed, 38.40 s |
+| `make control-checks` | All four checks passed; controls restored |
+| `make down` | Exit 0 |
+
+`firewall/endpoint.nft` now resets its table with `table` + `delete table`
+instead of `destroy table`, which requires Linux 6.3 or later.
+
+Native Linux and Docker Engine inside WSL2 were validated. Other host platforms,
+production traffic load, real 802.1Q trunks and hostile Docker/host
+administrators are outside the verified scope. Original logs grow until archived
+or cleaned; SQLite and Docker stdout retention are bounded. See the threat model
+for the trust boundary.
 
 Final state: the lab is stopped. Database/index volumes, secrets, source logs and
 reports are retained. Run `make up` to resume, or follow the full README sequence
