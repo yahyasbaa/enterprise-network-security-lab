@@ -1,4 +1,6 @@
-destroy table inet endpoint
+# Create-then-delete resets the table on any kernel ("destroy" needs Linux 6.3+).
+table inet endpoint
+delete table inet endpoint
 table inet endpoint {
     chain output {
         type filter hook output priority -200; policy drop;
