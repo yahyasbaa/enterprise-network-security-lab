@@ -32,6 +32,9 @@ traffic does not traverse the router; SSH has an endpoint firewall as well.
 - Native Linux, rootful Docker Engine 28+ and Docker Compose v2.24+ (`--wait`).
 - Kernel support for nftables, NFQUEUE and NFLOG; `NET_ADMIN` and `NET_RAW` inside
   containers. No privileged containers, Docker socket mounts, or host networking.
+- Host bridge filtering off: `net.bridge.bridge-nf-call-iptables` must be `0` (or the
+  `br_netfilter` module not loaded). Otherwise Docker's internal-network rules drop
+  every routed packet before it reaches the lab firewall. `make setup` checks this.
 - Python 3.10+, venv/pip, GNU Make, OpenSSL and OpenSSH client on the host.
 - Allocate about 2 CPU cores, 2 GB available RAM and 3 GB disk for building and logs.
 - Debian Trixie container image, nftables, Suricata 7, Nginx, PostgreSQL 17,
@@ -45,10 +48,22 @@ On Debian/Ubuntu with Docker already installed:
 sudo apt-get install make python3-venv python3-pip openssl openssh-client
 ```
 
+On Windows 11, install WSL2 with Ubuntu 24.04 and Docker Engine inside Ubuntu
+(not Docker Desktop). Then, once inside Ubuntu:
+
+```bash
+sudo apt-get install make python3-venv python3-pip openssl openssh-client
+sudo modprobe -a nfnetlink_queue nft_queue nfnetlink_log nft_log nft_ct nft_limit
+printf '%s\n' nfnetlink_queue nft_queue nfnetlink_log nft_log nft_ct nft_limit | sudo tee /etc/modules-load.d/enslab.conf
+echo 'net.bridge.bridge-nf-call-iptables = 0' | sudo tee /etc/sysctl.d/99-enslab.conf
+sudo sysctl --system
+```
+
 Building downloads normal dependencies from Docker Hub, Debian and PyPI. Running
 the lab and its tests requires no public connectivity. No script scans a public
-target. Docker Desktop, rootless Docker, WSL and macOS are not validated targets;
-a Linux VM is the reproducible fallback.
+target. Native Linux and Docker Engine inside WSL2 are validated. Docker Desktop,
+rootless Docker and macOS are not validated targets; a Linux VM is the
+reproducible fallback.
 
 ## Install and run
 
@@ -200,6 +215,10 @@ all controls in cleanup handlers. JUnit reports are in
   Linux. The host kernel must supply `nf_tables`, `nfnetlink_queue`, and
   `nfnetlink_log`; on a modular kernel an administrator can load these with
   `sudo modprobe MODULE`. Do not flush the host firewall.
+- Every container is healthy but all cross-VLAN traffic times out and
+  `runtime/logs/firewall/events.jsonl` stays empty: the host is passing bridged
+  frames to iptables, and Docker's internal-network rules drop them. Check
+  `sysctl net.bridge.bridge-nf-call-iptables`; set it to `0` as shown above.
 - `Pool overlaps`: inspect `docker network ls` and `docker network inspect`.
   These documented fixed addresses are part of the tests; use a separate Linux
   VM if your host already uses them.
