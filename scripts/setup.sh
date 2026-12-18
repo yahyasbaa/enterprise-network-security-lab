@@ -7,6 +7,12 @@ command -v openssl >/dev/null
 command -v ssh-keygen >/dev/null
 docker info >/dev/null
 docker compose version
+# Docker's internal-network rules drop routed lab traffic if bridged frames reach iptables.
+if [[ "$(cat /proc/sys/net/bridge/bridge-nf-call-iptables 2>/dev/null || echo 0)" == 1 ]]; then
+    echo 'net.bridge.bridge-nf-call-iptables is 1: Docker would drop all traffic routed by the lab firewall.' >&2
+    echo 'Run: sudo sysctl -w net.bridge.bridge-nf-call-iptables=0 (see README, Troubleshooting).' >&2
+    exit 1
+fi
 [[ -f .env ]] || cp .env.example .env
 mkdir -p runtime/secrets runtime/logs/{firewall,suricata,web,ssh} reports
 chmod 700 runtime runtime/secrets reports
